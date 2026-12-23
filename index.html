@@ -1,0 +1,1598 @@
+<!DOCTYPE html>
+<html lang="pl" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#000000">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <title>Zegar AMOLED - Pełny Ekran</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;600;700&family=JetBrains+Mono:wght@200;400;700&family=Orbitron:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/dseg@0.46.0/css/dseg.css">
+    <style>
+        html, body {
+            background-color: #000000;
+            color: #ffffff;
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        #snow-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 5;
+            transition: opacity 0.4s ease;
+        }
+
+        #santa-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 6;
+            transition: opacity 0.4s ease;
+        }
+
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        .font-mono-clock {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .font-7seg-clock {
+            font-family: 'DSEG7-Classic', 'Orbitron', monospace;
+            font-weight: 400;
+            letter-spacing: 0.04em;
+        }
+
+        .font-orbitron-clock {
+            font-family: 'Orbitron', sans-serif;
+            font-weight: 600;
+            letter-spacing: 0.03em;
+        }
+
+        #clock-wrapper {
+            transition: transform 2.5s cubic-bezier(0.25, 0.1, 0.25, 1), opacity 0.4s ease;
+            will-change: transform, opacity;
+        }
+
+        .hud-layer {
+            transition: opacity 0.45s ease, transform 0.45s ease;
+        }
+
+        .hud-hidden {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        @keyframes subtlePulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+        .colon-blink {
+            animation: subtlePulse 2s infinite ease-in-out;
+        }
+
+        @keyframes dotPulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.35); opacity: 0.6; }
+        }
+        .pulse-dot {
+            animation: dotPulse 2.5s infinite ease-in-out;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: #27272a;
+            height: 6px;
+            border-radius: 999px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: #ffffff;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.4);
+        }
+    </style>
+</head>
+<body class="bg-black text-white relative w-screen h-screen overflow-hidden">
+
+    <!-- Warstwa efektu śniegu -->
+    <canvas id="snow-canvas" class="hidden"></canvas>
+
+    <!-- Warstwa animacji Świętego Mikołaja i prezentu na spadochronie -->
+    <canvas id="santa-canvas" class="hidden"></canvas>
+
+    <!-- NIEZALEŻNY WIDŻET POGODOWY NA GÓRZE EKRANU -->
+    <div id="weather-display" role="button" tabindex="0" class="hidden fixed top-2.5 sm:top-4 left-1/2 -translate-x-1/2 z-30 flex items-center justify-center gap-2 sm:gap-2.5 px-4 py-1 rounded-full bg-black/70 text-base sm:text-xl md:text-2xl font-medium opacity-90 tracking-wide hover:opacity-100 active:scale-95 transition-all cursor-pointer select-none whitespace-nowrap" title="Dotknij, aby zaktualizować pogodę">
+        <span id="weather-icon" class="text-lg sm:text-2xl md:text-3xl leading-none">🌡️</span>
+        <span id="weather-temp" class="font-semibold">--°C</span>
+        <span id="weather-desc" class="opacity-80 font-normal"></span>
+    </div>
+
+    <!-- GŁÓWNY OBSZAR ZEGARA -->
+    <main id="clock-area" class="fixed inset-0 w-full h-full flex items-center justify-center p-2 sm:p-4 cursor-pointer z-10">
+        <div id="clock-wrapper" class="flex flex-col items-center justify-center text-center max-w-full max-h-full">
+            <div id="time-display" class="flex items-center justify-center font-light tracking-tight tabular-nums leading-none transition-all duration-200">
+                <span id="hours-el">12</span>
+                <span id="colon-el" class="colon-blink mx-0.5 sm:mx-1 opacity-90">:</span>
+                <span id="minutes-el">00</span>
+                <span id="seconds-container" class="flex items-baseline ml-1.5 sm:ml-3 opacity-70 font-extralight" style="font-size: 0.42em;">
+                    <span id="seconds-el">00</span>
+                </span>
+                <span id="ampm-el" class="hidden ml-2 sm:ml-3 font-medium uppercase tracking-widest opacity-70" style="font-size: 0.24em;">AM</span>
+            </div>
+
+            <div id="date-display" class="mt-3 sm:mt-5 text-base sm:text-xl md:text-2xl font-normal tracking-wide opacity-75 capitalize">
+                Poniedziałek, 1 stycznia
+            </div>
+
+            <div id="info-bar" class="mt-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs sm:text-sm font-medium opacity-70 tracking-wider">
+                <div id="battery-display" class="hidden flex items-center gap-1.5">
+                    <svg id="battery-icon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="2" y="7" width="16" height="10" rx="2" ry="2"></rect>
+                        <line x1="22" y1="11" x2="22" y2="13"></line>
+                    </svg>
+                    <span id="battery-text">--%</span>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- GÓRNY PASEK STATUSU -->
+    <header id="top-hud" class="hud-layer fixed top-0 left-0 right-0 z-20 flex items-center justify-between px-4 pt-4 pb-2 sm:px-6 sm:pt-6 pointer-events-none">
+        <button id="wakelock-badge" type="button" class="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-950/90 border border-zinc-800/80 text-xs text-zinc-300 backdrop-blur-md shadow-lg active:scale-95 transition-transform">
+            <span id="wakelock-dot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+            <span id="wakelock-text">Dotknij, aby zablokować wygaszanie</span>
+        </button>
+
+        <div id="oled-badge" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-950/90 border border-zinc-900 text-[11px] text-zinc-500">
+            <span>AMOLED Burn-In Safe</span>
+        </div>
+    </header>
+
+    <!-- DOLNY PASEK STEROWANIA -->
+    <footer id="bottom-hud" class="hud-layer fixed bottom-0 left-0 right-0 z-20 flex items-center justify-center gap-3 px-4 pb-6 pt-2 sm:pb-8 pointer-events-none">
+        <button id="btn-fullscreen" type="button" class="pointer-events-auto flex items-center gap-2 px-4 py-3 rounded-2xl bg-zinc-900/90 hover:bg-zinc-800 active:scale-95 border border-zinc-800 text-zinc-200 text-sm font-medium backdrop-blur-md shadow-xl transition-all" aria-label="Pełny ekran">
+            <svg id="icon-fs-enter" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+            </svg>
+            <svg id="icon-fs-exit" class="w-5 h-5 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"></path>
+            </svg>
+            <span id="fs-label">Pełny ekran</span>
+        </button>
+
+        <button id="btn-settings" type="button" class="pointer-events-auto flex items-center gap-2 px-4 py-3 rounded-2xl bg-zinc-900/90 hover:bg-zinc-800 active:scale-95 border border-zinc-800 text-zinc-200 text-sm font-medium backdrop-blur-md shadow-xl transition-all" aria-label="Ustawienia">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span>Ustawienia</span>
+        </button>
+    </footer>
+
+    <!-- PANEL USTAWIEŃ -->
+    <div id="settings-modal" class="fixed inset-0 z-40 hidden items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
+        <div class="w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-lg font-semibold text-white">Ustawienia zegara AMOLED</h2>
+                <button id="btn-close-settings" type="button" class="p-2 rounded-full bg-zinc-900 text-zinc-400 hover:text-white active:scale-95">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="space-y-6">
+                <div>
+                    <label class="block text-xs font-medium uppercase tracking-wider text-zinc-400 mb-3">Kolor wyświetlania</label>
+                    <div class="grid grid-cols-5 gap-2.5" id="color-picker">
+                        <button type="button" data-color="#ffffff" class="color-btn h-11 rounded-xl bg-white border-2 border-emerald-400 flex items-center justify-center shadow-md" title="Czysta biel"></button>
+                        <button type="button" data-color="#71717a" class="color-btn h-11 rounded-xl bg-zinc-500 border-2 border-transparent flex items-center justify-center" title="Nocny szary"></button>
+                        <button type="button" data-color="#ef4444" class="color-btn h-11 rounded-xl bg-red-500 border-2 border-transparent flex items-center justify-center" title="Nocna czerwień"></button>
+                        <button type="button" data-color="#f97316" class="color-btn h-11 rounded-xl bg-orange-500 border-2 border-transparent flex items-center justify-center" title="Pomarańczowy"></button>
+                        <button type="button" data-color="#f59e0b" class="color-btn h-11 rounded-xl bg-amber-500 border-2 border-transparent flex items-center justify-center" title="Bursztynowy"></button>
+                        <button type="button" data-color="#84cc16" class="color-btn h-11 rounded-xl bg-lime-500 border-2 border-transparent flex items-center justify-center" title="Limonkowy"></button>
+                        <button type="button" data-color="#10b981" class="color-btn h-11 rounded-xl bg-emerald-500 border-2 border-transparent flex items-center justify-center" title="Szmaragdowy"></button>
+                        <button type="button" data-color="#06b6d4" class="color-btn h-11 rounded-xl bg-cyan-500 border-2 border-transparent flex items-center justify-center" title="Cyjan"></button>
+                        <button type="button" data-color="#3b82f6" class="color-btn h-11 rounded-xl bg-blue-500 border-2 border-transparent flex items-center justify-center" title="Błękitny"></button>
+                        <button type="button" data-color="#a855f7" class="color-btn h-11 rounded-xl bg-purple-500 border-2 border-transparent flex items-center justify-center" title="Fioletowy"></button>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex justify-between items-center text-xs font-medium uppercase tracking-wider text-zinc-400 mb-2">
+                        <span>Rozmiar czcionki</span>
+                        <span id="font-scale-value" class="text-white font-semibold">100%</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <button id="btn-font-decrease" type="button" class="w-11 h-11 rounded-xl bg-zinc-900 hover:bg-zinc-800 active:scale-95 border border-zinc-800 text-white font-semibold text-base flex items-center justify-center shrink-0" aria-label="Zmniejsz czcionkę">A-</button>
+                        <input id="font-scale-slider" type="range" min="50" max="300" step="5" value="100" class="w-full">
+                        <button id="btn-font-increase" type="button" class="w-11 h-11 rounded-xl bg-zinc-900 hover:bg-zinc-800 active:scale-95 border border-zinc-800 text-white font-semibold text-base flex items-center justify-center shrink-0" aria-label="Powiększ czcionkę">A+</button>
+                    </div>
+                    <p class="text-[11px] text-zinc-500 mt-1.5">W pionie od 170% godzina i minuty układają się piętrowo dla maksymalnej czytelności z daleka.</p>
+                </div>
+
+                <div>
+                    <div class="flex justify-between items-center text-xs font-medium uppercase tracking-wider text-zinc-400 mb-2">
+                        <span>Jasność nocna (przyciemnienie)</span>
+                        <span id="brightness-value" class="text-white font-semibold">100%</span>
+                    </div>
+                    <input id="brightness-slider" type="range" min="10" max="100" step="5" value="100" class="w-full">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium uppercase tracking-wider text-zinc-400 mb-2.5">Styl czcionki zegara</label>
+                    <div class="grid grid-cols-2 gap-2.5" id="font-style-picker">
+                        <button type="button" data-font="inter" class="font-style-btn p-3 rounded-2xl bg-zinc-900 border-2 border-emerald-400 text-left transition-all">
+                            <span class="block text-lg font-light text-white leading-tight">12:34</span>
+                            <span class="block text-[11px] text-zinc-400 mt-1">Nowoczesna (Inter)</span>
+                        </button>
+                        <button type="button" data-font="7seg" class="font-style-btn p-3 rounded-2xl bg-zinc-900 border-2 border-transparent text-left transition-all">
+                            <span class="block text-lg font-7seg-clock text-white leading-tight">12:34</span>
+                            <span class="block text-[11px] text-zinc-400 mt-1">7-Segmentowa LED</span>
+                        </button>
+                        <button type="button" data-font="mono" class="font-style-btn p-3 rounded-2xl bg-zinc-900 border-2 border-transparent text-left transition-all">
+                            <span class="block text-lg font-mono-clock text-white leading-tight">12:34</span>
+                            <span class="block text-[11px] text-zinc-400 mt-1">Techniczna (Mono)</span>
+                        </button>
+                        <button type="button" data-font="orbitron" class="font-style-btn p-3 rounded-2xl bg-zinc-900 border-2 border-transparent text-left transition-all">
+                            <span class="block text-lg font-orbitron-clock text-white leading-tight">12:34</span>
+                            <span class="block text-[11px] text-zinc-400 mt-1">Cyfrowa (Orbitron)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="space-y-3 pt-1">
+                    <label class="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 cursor-pointer">
+                        <span class="text-sm text-zinc-200">Efekt śniegu</span>
+                        <input id="toggle-snow" type="checkbox" class="w-5 h-5 accent-emerald-500 rounded">
+                    </label>
+
+                    <label class="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 cursor-pointer">
+                        <span class="text-sm text-zinc-200">Animacja Mikołaja ze spadochronem</span>
+                        <input id="toggle-santa" type="checkbox" checked class="w-5 h-5 accent-emerald-500 rounded">
+                    </label>
+
+                    <label class="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 cursor-pointer">
+                        <span class="text-sm text-zinc-200">Pokaż sekundy</span>
+                        <input id="toggle-seconds" type="checkbox" checked class="w-5 h-5 accent-emerald-500 rounded">
+                    </label>
+
+                    <label class="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 cursor-pointer">
+                        <span class="text-sm text-zinc-200">Pokaż datę</span>
+                        <input id="toggle-date" type="checkbox" checked class="w-5 h-5 accent-emerald-500 rounded">
+                    </label>
+
+                    <label class="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 cursor-pointer">
+                        <div>
+                            <span class="block text-sm text-zinc-200">Widżet pogody (lokalizacja)</span>
+                            <span id="weather-status-hint" class="block text-[11px] text-zinc-500">Kliknij poniższy przycisk, aby pobrać GPS</span>
+                        </div>
+                        <input id="toggle-weather" type="checkbox" checked class="w-5 h-5 accent-emerald-500 rounded">
+                    </label>
+
+                    <div id="weather-controls" class="p-3.5 rounded-2xl bg-zinc-900/40 border border-zinc-800/60 space-y-2.5">
+                        <label class="flex items-center justify-between pb-2.5 border-b border-zinc-800/60 cursor-pointer">
+                            <span class="text-sm text-zinc-200">Pokaż opis tekstowy pogody</span>
+                            <input id="toggle-weather-desc" type="checkbox" checked class="w-5 h-5 accent-emerald-500 rounded">
+                        </label>
+                        <button id="btn-request-gps" type="button" class="w-full py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-200 active:scale-98 transition-all">
+                            📍 Pobierz lokalizację GPS teraz
+                        </button>
+                        <div class="flex gap-2">
+                            <input id="city-input" type="text" placeholder="Lub wpisz miasto (np. Warszawa)" class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500">
+                            <button id="btn-search-city" type="button" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white shrink-0">
+                                Ustaw
+                            </button>
+                        </div>
+                    </div>
+
+                    <label class="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 cursor-pointer">
+                        <span class="text-sm text-zinc-200">Pokaż stan baterii</span>
+                        <input id="toggle-battery" type="checkbox" checked class="w-5 h-5 accent-emerald-500 rounded">
+                    </label>
+
+                    <label class="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 cursor-pointer">
+                        <span class="text-sm text-zinc-200">Format 24-godzinny</span>
+                        <input id="toggle-24h" type="checkbox" checked class="w-5 h-5 accent-emerald-500 rounded">
+                    </label>
+
+                    <label class="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 cursor-pointer">
+                        <span class="text-sm text-zinc-200">Ochrona przed wypalaniem (przesuwanie)</span>
+                        <input id="toggle-burnin" type="checkbox" checked class="w-5 h-5 accent-emerald-500 rounded">
+                    </label>
+
+                    <label class="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 cursor-pointer">
+                        <span class="text-sm text-zinc-200">Animacja dwukropka</span>
+                        <input id="toggle-colon-blink" type="checkbox" checked class="w-5 h-5 accent-emerald-500 rounded">
+                    </label>
+                </div>
+            </div>
+
+            <button id="btn-done-settings" type="button" class="mt-6 w-full py-3.5 rounded-2xl bg-white text-black font-semibold text-sm active:scale-[0.99] transition-transform">
+                Gotowe
+            </button>
+        </div>
+    </div>
+
+    <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 shadow-xl opacity-0 pointer-events-none transition-opacity duration-300">
+        Komunikat
+    </div>
+
+    <video id="fallback-video" playsinline muted loop preload="auto" class="fixed top-0 left-0 w-px h-px opacity-[0.01] pointer-events-none"></video>
+
+    <script>
+        const DEFAULT_SETTINGS = {
+            color: '#ffffff',
+            brightness: 100,
+            fontScale: 100,
+            snowEffect: false,
+            santaEffect: true,
+            showSeconds: true,
+            showDate: true,
+            showWeather: true,
+            showWeatherDesc: true,
+            showBattery: true,
+            use24h: true,
+            burnInProtection: true,
+            fontStyle: 'inter',
+            colonBlink: true
+        };
+
+        let settings = { ...DEFAULT_SETTINGS };
+        let wakeLockSentinel = null;
+        let isFallbackActive = false;
+        let fallbackVideoUrl = null;
+        let uiHideTimer = null;
+        let isUiVisible = true;
+        let lastMinuteChecked = -1;
+        let isBatterySupported = false;
+        let weatherRefreshTimer = null;
+
+        // Stan efektu śniegu
+        const snowCanvas = document.getElementById('snow-canvas');
+        const snowCtx = snowCanvas.getContext('2d');
+        let snowflakes = [];
+        let snowAnimId = null;
+
+        // Stan animacji Świętego Mikołaja i prezentu na spadochronie
+        const santaCanvas = document.getElementById('santa-canvas');
+        const santaCtx = santaCanvas.getContext('2d');
+        let santaAnimId = null;
+        let santaLastTime = 0;
+
+        const PRESENT_COLORS = [
+            { box: '#ef4444', ribbon: '#facc15' },
+            { box: '#10b981', ribbon: '#ffffff' },
+            { box: '#3b82f6', ribbon: '#fde047' },
+            { box: '#a855f7', ribbon: '#f9a8d4' }
+        ];
+
+        const PARACHUTE_COLORS = ['#ef4444', '#f97316', '#06b6d4', '#ec4899'];
+
+        const santaState = {
+            phase: 'cooldown', // 'cooldown' | 'flying'
+            cooldownTimer: 2.2,
+            sleighX: -260,
+            sleighY: 120,
+            sleighSpeed: 155,
+            dropTargetX: 0,
+            hasDropped: false,
+            legPhase: 0,
+            sparkles: [],
+            parachutes: []
+        };
+
+        const elClockArea = document.getElementById('clock-area');
+        const elClockWrapper = document.getElementById('clock-wrapper');
+        const elTimeDisplay = document.getElementById('time-display');
+        const elHours = document.getElementById('hours-el');
+        const elColon = document.getElementById('colon-el');
+        const elMinutes = document.getElementById('minutes-el');
+        const elSecondsContainer = document.getElementById('seconds-container');
+        const elSeconds = document.getElementById('seconds-el');
+        const elAmPm = document.getElementById('ampm-el');
+        const elDate = document.getElementById('date-display');
+        const elWeatherDisplay = document.getElementById('weather-display');
+        const elWeatherIcon = document.getElementById('weather-icon');
+        const elWeatherTemp = document.getElementById('weather-temp');
+        const elWeatherDesc = document.getElementById('weather-desc');
+        const elWeatherStatusHint = document.getElementById('weather-status-hint');
+        const elWeatherControls = document.getElementById('weather-controls');
+        const btnRequestGps = document.getElementById('btn-request-gps');
+        const elCityInput = document.getElementById('city-input');
+        const btnSearchCity = document.getElementById('btn-search-city');
+        const elBatteryDisplay = document.getElementById('battery-display');
+        const elBatteryText = document.getElementById('battery-text');
+
+        const elTopHud = document.getElementById('top-hud');
+        const elBottomHud = document.getElementById('bottom-hud');
+        const elWakeLockBadge = document.getElementById('wakelock-badge');
+        const elWakeLockDot = document.getElementById('wakelock-dot');
+        const elWakeLockText = document.getElementById('wakelock-text');
+
+        const btnFullscreen = document.getElementById('btn-fullscreen');
+        const iconFsEnter = document.getElementById('icon-fs-enter');
+        const iconFsExit = document.getElementById('icon-fs-exit');
+        const elFsLabel = document.getElementById('fs-label');
+
+        const btnSettings = document.getElementById('btn-settings');
+        const elSettingsModal = document.getElementById('settings-modal');
+        const btnCloseSettings = document.getElementById('btn-close-settings');
+        const btnDoneSettings = document.getElementById('btn-done-settings');
+
+        const elFontScaleSlider = document.getElementById('font-scale-slider');
+        const elFontScaleValue = document.getElementById('font-scale-value');
+        const btnFontDecrease = document.getElementById('btn-font-decrease');
+        const btnFontIncrease = document.getElementById('btn-font-increase');
+
+        const elBrightnessSlider = document.getElementById('brightness-slider');
+        const elBrightnessValue = document.getElementById('brightness-value');
+        const elToggleSnow = document.getElementById('toggle-snow');
+        const elToggleSanta = document.getElementById('toggle-santa');
+        const elToggleSeconds = document.getElementById('toggle-seconds');
+        const elToggleDate = document.getElementById('toggle-date');
+        const elToggleWeather = document.getElementById('toggle-weather');
+        const elToggleWeatherDesc = document.getElementById('toggle-weather-desc');
+        const elToggleBattery = document.getElementById('toggle-battery');
+        const elToggle24h = document.getElementById('toggle-24h');
+        const elToggleBurnIn = document.getElementById('toggle-burnin');
+        const elToggleColonBlink = document.getElementById('toggle-colon-blink');
+        const elToast = document.getElementById('toast');
+        const elFallbackVideo = document.getElementById('fallback-video');
+
+        // ==========================================
+        // EFEKT ŚNIEGU (CANVAS)
+        // ==========================================
+        function resizeSnowCanvas() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            snowCanvas.width = Math.floor(w * dpr);
+            snowCanvas.height = Math.floor(h * dpr);
+            snowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function createSnowflakes() {
+            const count = Math.min(110, Math.max(35, Math.floor((window.innerWidth * window.innerHeight) / 14000)));
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            snowflakes = Array.from({ length: count }, () => ({
+                x: Math.random() * w,
+                y: Math.random() * h,
+                r: 1.1 + Math.random() * 2.4,
+                speedY: 0.45 + Math.random() * 1.15,
+                drift: (Math.random() - 0.5) * 0.5,
+                phase: Math.random() * Math.PI * 2,
+                alpha: 0.25 + Math.random() * 0.55
+            }));
+        }
+
+        function renderSnow() {
+            if (!settings.snowEffect || document.hidden) {
+                snowAnimId = null;
+                return;
+            }
+
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const brightnessFactor = Math.max(0.2, settings.brightness / 100);
+
+            snowCtx.clearRect(0, 0, w, h);
+
+            for (const f of snowflakes) {
+                f.phase += 0.015;
+                f.y += f.speedY;
+                f.x += f.drift + Math.sin(f.phase) * 0.35;
+
+                if (f.y > h + 8) {
+                    f.y = -8;
+                    f.x = Math.random() * w;
+                }
+                if (f.x > w + 8) f.x = -8;
+                if (f.x < -8) f.x = w + 8;
+
+                snowCtx.beginPath();
+                snowCtx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+                snowCtx.fillStyle = `rgba(255, 255, 255, ${(f.alpha * brightnessFactor).toFixed(3)})`;
+                snowCtx.fill();
+            }
+
+            snowAnimId = requestAnimationFrame(renderSnow);
+        }
+
+        function updateSnowEffect() {
+            if (settings.snowEffect) {
+                resizeSnowCanvas();
+                if (snowflakes.length === 0) createSnowflakes();
+                snowCanvas.classList.remove('hidden');
+                if (!snowAnimId && !document.hidden) {
+                    snowAnimId = requestAnimationFrame(renderSnow);
+                }
+            } else {
+                snowCanvas.classList.add('hidden');
+                if (snowAnimId) {
+                    cancelAnimationFrame(snowAnimId);
+                    snowAnimId = null;
+                }
+                snowCtx.clearRect(0, 0, snowCanvas.width, snowCanvas.height);
+            }
+        }
+
+        // ==========================================
+        // ANIMACJA ŚWIĘTEGO MIKOŁAJA I PREZENTU NA SPADOCHRONIE
+        // ==========================================
+        function resizeSantaCanvas() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            santaCanvas.width = Math.floor(w * dpr);
+            santaCanvas.height = Math.floor(h * dpr);
+            santaCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function startSantaFlight() {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const scale = Math.max(0.68, Math.min(1.15, w / 920));
+            santaState.phase = 'flying';
+            santaState.sleighX = -220 * scale;
+            santaState.sleighY = Math.max(76, Math.min(h * 0.24, 155));
+            santaState.sleighSpeed = Math.max(115, Math.min(220, w * 0.16));
+            santaState.dropTargetX = w * (0.24 + Math.random() * 0.48);
+            santaState.hasDropped = false;
+        }
+
+        function spawnParachuteGift(x, y) {
+            const h = window.innerHeight;
+            const giftTheme = PRESENT_COLORS[Math.floor(Math.random() * PRESENT_COLORS.length)];
+            const canopyColor = PARACHUTE_COLORS[Math.floor(Math.random() * PARACHUTE_COLORS.length)];
+            santaState.parachutes.push({
+                x,
+                y,
+                vy: 38 + Math.random() * 14,
+                swayPhase: Math.random() * Math.PI * 2,
+                swayAmp: 14 + Math.random() * 10,
+                canopyOpen: 0.15,
+                landedTimer: 0,
+                opacity: 1,
+                groundY: h - 22,
+                giftColor: giftTheme.box,
+                ribbonColor: giftTheme.ribbon,
+                canopyColor
+            });
+        }
+
+        function drawSleighAndSanta(ctx, x, y, legPhase) {
+            ctx.save();
+            ctx.translate(x, y);
+            const scale = Math.max(0.68, Math.min(1.1, window.innerWidth / 960));
+            ctx.scale(scale, scale);
+
+            // Czerwona linka łącząca sanie z reniferami
+            ctx.strokeStyle = 'rgba(255, 215, 130, 0.85)';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(42, 4);
+            ctx.lineTo(132, -8);
+            ctx.stroke();
+
+            // Dwa renifery z przodu
+            const reindeers = [
+                { dx: 92, dy: -2, nose: '#92400e' },
+                { dx: 136, dy: -10, nose: '#ef4444' } // Rudolf
+            ];
+
+            for (const r of reindeers) {
+                const lift = Math.sin(legPhase + r.dx * 0.05) * 3.5;
+                ctx.save();
+                ctx.translate(r.dx, r.dy + lift);
+
+                // Poroże
+                ctx.strokeStyle = '#d6b38c';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.moveTo(12, -10);
+                ctx.lineTo(15, -19);
+                ctx.moveTo(14, -15);
+                ctx.lineTo(10, -18);
+                ctx.moveTo(15, -16);
+                ctx.lineTo(19, -19);
+                ctx.stroke();
+
+                // Tułów i szyja
+                ctx.fillStyle = '#8b5a2b';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, 14, 7.5, -0.1, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.ellipse(11, -6, 6, 9, 0.35, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Nogi w ruchu
+                const legSwing = Math.sin(legPhase + r.dx) * 5;
+                ctx.strokeStyle = '#6b421c';
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                ctx.moveTo(-8, 6);
+                ctx.lineTo(-10 - legSwing * 0.6, 15);
+                ctx.moveTo(7, 6);
+                ctx.lineTo(9 + legSwing * 0.6, 15);
+                ctx.stroke();
+
+                // Nos
+                ctx.fillStyle = r.nose;
+                ctx.beginPath();
+                ctx.arc(17.5, -8, 2.4, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.restore();
+            }
+
+            // Płozy sań
+            ctx.strokeStyle = '#facc15';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(-36, 16);
+            ctx.lineTo(34, 16);
+            ctx.quadraticCurveTo(46, 16, 48, 6);
+            ctx.stroke();
+
+            // Kadłub sań
+            ctx.fillStyle = '#dc2626';
+            ctx.beginPath();
+            ctx.moveTo(-34, -2);
+            ctx.quadraticCurveTo(-30, 13, -10, 13);
+            ctx.lineTo(26, 13);
+            ctx.quadraticCurveTo(38, 13, 42, -4);
+            ctx.lineTo(28, -4);
+            ctx.lineTo(22, 4);
+            ctx.lineTo(-24, 4);
+            ctx.closePath();
+            ctx.fill();
+
+            // Zapasowy prezent w saniach (tylko jeśli jeszcze nie zrzucono)
+            if (!santaState.hasDropped) {
+                ctx.fillStyle = '#10b981';
+                ctx.fillRect(-20, -13, 13, 11);
+                ctx.fillStyle = '#facc15';
+                ctx.fillRect(-15, -13, 3, 11);
+            }
+
+            // Święty Mikołaj
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.arc(-1, -11, 10, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Twarz i broda
+            ctx.fillStyle = '#fed7aa';
+            ctx.beginPath();
+            ctx.arc(3, -14, 5.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(4.5, -11.5, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Czapka Mikołaja
+            ctx.fillStyle = '#dc2626';
+            ctx.beginPath();
+            ctx.moveTo(-3, -17);
+            ctx.lineTo(7, -18);
+            ctx.lineTo(-6, -27);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(-7, -26, 2.8, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function drawParachuteGift(ctx, p) {
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, p.opacity);
+            const swayAngle = Math.sin(p.swayPhase) * 0.14;
+            ctx.translate(p.x, p.y);
+            ctx.rotate(swayAngle);
+
+            const boxSize = 18;
+            const ropeTopY = -36 - p.canopyOpen * 18;
+
+            // Linki spadochronu
+            if (p.landedTimer === 0) {
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.moveTo(-boxSize * 0.4, -boxSize * 0.5);
+                ctx.lineTo(-24 * p.canopyOpen, ropeTopY + 8);
+                ctx.moveTo(boxSize * 0.4, -boxSize * 0.5);
+                ctx.lineTo(24 * p.canopyOpen, ropeTopY + 8);
+                ctx.moveTo(0, -boxSize * 0.5);
+                ctx.lineTo(0, ropeTopY + 4);
+                ctx.stroke();
+
+                // Czasza spadochronu
+                const rx = 28 * p.canopyOpen;
+                const ry = 16 * p.canopyOpen;
+                ctx.fillStyle = p.canopyColor;
+                ctx.beginPath();
+                ctx.arc(0, ropeTopY + 8, rx, Math.PI, 0, false);
+                ctx.quadraticCurveTo(rx * 0.5, ropeTopY + 8 - ry * 0.25, 0, ropeTopY + 8);
+                ctx.quadraticCurveTo(-rx * 0.5, ropeTopY + 8 - ry * 0.25, -rx, ropeTopY + 8);
+                ctx.fill();
+
+                // Jasny pasek na czaszy
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+                ctx.beginPath();
+                ctx.arc(0, ropeTopY + 8, rx * 0.52, Math.PI, 0, false);
+                ctx.fill();
+            }
+
+            // Pudełko prezentu
+            ctx.fillStyle = p.giftColor;
+            ctx.fillRect(-boxSize / 2, -boxSize / 2, boxSize, boxSize);
+
+            // Wstążka
+            ctx.fillStyle = p.ribbonColor;
+            ctx.fillRect(-2.5, -boxSize / 2, 5, boxSize);
+            ctx.fillRect(-boxSize / 2, -2.5, boxSize, 5);
+
+            // Kokarda
+            ctx.beginPath();
+            ctx.arc(-3.5, -boxSize / 2 - 2, 3.2, 0, Math.PI * 2);
+            ctx.arc(3.5, -boxSize / 2 - 2, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function renderSanta(now = performance.now()) {
+            if (!settings.santaEffect || document.hidden) {
+                santaAnimId = null;
+                return;
+            }
+
+            if (!santaLastTime) santaLastTime = now;
+            const dt = Math.min(0.05, (now - santaLastTime) / 1000);
+            santaLastTime = now;
+
+            const w = window.innerWidth;
+            const brightnessFactor = Math.max(0.25, settings.brightness / 100);
+
+            santaCtx.clearRect(0, 0, w, window.innerHeight);
+            santaCtx.save();
+            santaCtx.globalAlpha = brightnessFactor;
+
+            if (santaState.phase === 'cooldown') {
+                santaState.cooldownTimer -= dt;
+                if (santaState.cooldownTimer <= 0) {
+                    startSantaFlight();
+                }
+            } else if (santaState.phase === 'flying') {
+                santaState.sleighX += santaState.sleighSpeed * dt;
+                santaState.legPhase += dt * 11;
+                const bobY = santaState.sleighY + Math.sin(santaState.sleighX * 0.025) * 9;
+
+                // Złoty pył za saniami
+                if (Math.random() < 0.65) {
+                    santaState.sparkles.push({
+                        x: santaState.sleighX - 38,
+                        y: bobY + 8 + (Math.random() - 0.5) * 14,
+                        vx: -25 - Math.random() * 25,
+                        vy: 8 + Math.random() * 14,
+                        life: 0.75 + Math.random() * 0.45,
+                        maxLife: 1.2,
+                        r: 1.2 + Math.random() * 2
+                    });
+                }
+
+                // Zrzut prezentu na spadochronie
+                if (!santaState.hasDropped && santaState.sleighX >= santaState.dropTargetX) {
+                    santaState.hasDropped = true;
+                    spawnParachuteGift(santaState.sleighX - 12, bobY + 12);
+                }
+
+                drawSleighAndSanta(santaCtx, santaState.sleighX, bobY, santaState.legPhase);
+
+                if (santaState.sleighX > w + 260) {
+                    santaState.phase = 'cooldown';
+                    santaState.cooldownTimer = 11 + Math.random() * 9;
+                }
+            }
+
+            // Aktualizacja i rysowanie iskier
+            for (let i = santaState.sparkles.length - 1; i >= 0; i--) {
+                const s = santaState.sparkles[i];
+                s.x += s.vx * dt;
+                s.y += s.vy * dt;
+                s.life -= dt;
+                if (s.life <= 0) {
+                    santaState.sparkles.splice(i, 1);
+                    continue;
+                }
+                santaCtx.fillStyle = `rgba(253, 224, 71, ${(s.life / s.maxLife * 0.85).toFixed(3)})`;
+                santaCtx.beginPath();
+                santaCtx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+                santaCtx.fill();
+            }
+
+            // Aktualizacja i rysowanie prezentów na spadochronie
+            for (let i = santaState.parachutes.length - 1; i >= 0; i--) {
+                const p = santaState.parachutes[i];
+                if (p.landedTimer === 0) {
+                    p.canopyOpen = Math.min(1, p.canopyOpen + dt * 1.9);
+                    p.swayPhase += dt * 2.4;
+                    p.y += p.vy * dt;
+                    p.x += Math.sin(p.swayPhase) * p.swayAmp * dt;
+
+                    if (p.y >= p.groundY) {
+                        p.y = p.groundY;
+                        p.landedTimer = 0.01;
+                    }
+                } else {
+                    p.landedTimer += dt;
+                    if (p.landedTimer > 2.4) {
+                        p.opacity -= dt * 0.9;
+                    }
+                }
+
+                drawParachuteGift(santaCtx, p);
+
+                if (p.opacity <= 0) {
+                    santaState.parachutes.splice(i, 1);
+                }
+            }
+
+            santaCtx.restore();
+            santaAnimId = requestAnimationFrame(renderSanta);
+        }
+
+        function updateSantaEffect() {
+            if (settings.santaEffect) {
+                resizeSantaCanvas();
+                santaCanvas.classList.remove('hidden');
+                santaLastTime = performance.now();
+                if (!santaAnimId && !document.hidden) {
+                    santaAnimId = requestAnimationFrame(renderSanta);
+                }
+            } else {
+                santaCanvas.classList.add('hidden');
+                if (santaAnimId) {
+                    cancelAnimationFrame(santaAnimId);
+                    santaAnimId = null;
+                }
+                santaCtx.clearRect(0, 0, santaCanvas.width, santaCanvas.height);
+            }
+        }
+
+        // ==========================================
+        // POWIADOMIENIA TOAST I UKRYWANIE HUD
+        // ==========================================
+        let toastTimer = null;
+        function showToast(msg) {
+            elToast.textContent = msg;
+            elToast.classList.remove('opacity-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                elToast.classList.add('opacity-0');
+            }, 3000);
+        }
+
+        function showHudTemporarily() {
+            isUiVisible = true;
+            elTopHud.classList.remove('hud-hidden');
+            elBottomHud.classList.remove('hud-hidden');
+            clearTimeout(uiHideTimer);
+            uiHideTimer = setTimeout(() => {
+                if (elSettingsModal.classList.contains('hidden')) {
+                    isUiVisible = false;
+                    elTopHud.classList.add('hud-hidden');
+                    elBottomHud.classList.add('hud-hidden');
+                }
+            }, 5000);
+        }
+
+        // ==========================================
+        // AKTUALIZACJA ZEGARA, SKALOWANIE I BURN-IN
+        // ==========================================
+        function applyBurnInShift() {
+            if (!settings.burnInProtection) {
+                elClockWrapper.style.transform = 'translate(0px, 0px)';
+                return;
+            }
+            const shiftX = Math.floor(Math.random() * 17) - 8;
+            const shiftY = Math.floor(Math.random() * 17) - 8;
+            elClockWrapper.style.transform = `translate(${shiftX}px, ${shiftY}px)`;
+        }
+
+        function fitClockToViewport() {
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const isLandscape = vw > vh;
+            const isStackedPortrait = !isLandscape && settings.fontScale >= 170;
+
+            if (isStackedPortrait) {
+                elTimeDisplay.classList.remove('flex-row');
+                elTimeDisplay.classList.add('flex-col');
+                elColon.classList.add('hidden');
+            } else {
+                elTimeDisplay.classList.remove('flex-col');
+                elTimeDisplay.classList.add('flex-row');
+                elColon.classList.remove('hidden');
+            }
+
+            const scaleRatio = settings.fontScale / 100;
+            const fontWidthFactor = (settings.fontStyle === '7seg' || settings.fontStyle === 'orbitron') ? 0.84 : 1.0;
+            let baseSize;
+
+            if (isLandscape) {
+                const maxByWidth = vw * (settings.showSeconds ? 0.21 : 0.27) * fontWidthFactor;
+                const maxByHeight = vh * 0.62;
+                baseSize = Math.min(maxByWidth, maxByHeight) * Math.min(scaleRatio, 1.45);
+            } else if (isStackedPortrait) {
+                const maxByWidth = vw * 0.62 * fontWidthFactor;
+                const maxByHeight = vh * 0.36;
+                baseSize = Math.min(maxByWidth, maxByHeight) * (scaleRatio / 2.2);
+            } else {
+                const maxByWidth = vw * (settings.showSeconds ? 0.17 : 0.22) * fontWidthFactor;
+                baseSize = maxByWidth * scaleRatio;
+            }
+
+            elTimeDisplay.style.fontSize = `${Math.max(36, Math.round(baseSize))}px`;
+        }
+
+        function updateClock() {
+            const now = new Date();
+            let hours = now.getHours();
+            const minutes = now.getMinutes();
+            const seconds = now.getSeconds();
+
+            if (!settings.use24h) {
+                const ampm = hours >= 12 ? 'PM' : 'AM';
+                hours = hours % 12 || 12;
+                elAmPm.textContent = ampm;
+                elAmPm.classList.remove('hidden');
+            } else {
+                elAmPm.classList.add('hidden');
+            }
+
+            elHours.textContent = String(hours).padStart(2, '0');
+            elMinutes.textContent = String(minutes).padStart(2, '0');
+            elSeconds.textContent = String(seconds).padStart(2, '0');
+
+            if (minutes !== lastMinuteChecked) {
+                lastMinuteChecked = minutes;
+                applyBurnInShift();
+
+                const options = { weekday: 'long', day: 'numeric', month: 'long' };
+                elDate.textContent = now.toLocaleDateString('pl-PL', options);
+            }
+        }
+
+        // ==========================================
+        // BLOKADA WYGASZANIA EKRANU
+        // ==========================================
+        function updateWakeLockBadge(active, modeLabel = '') {
+            if (active) {
+                elWakeLockDot.classList.remove('bg-amber-500');
+                elWakeLockDot.classList.add('bg-emerald-400', 'pulse-dot');
+                elWakeLockText.textContent = modeLabel || 'Ekran zablokowany przed wygaszaniem';
+            } else {
+                elWakeLockDot.classList.remove('bg-emerald-400', 'pulse-dot');
+                elWakeLockDot.classList.add('bg-amber-500');
+                elWakeLockText.textContent = 'Dotknij, aby zablokować wygaszanie';
+            }
+        }
+
+        async function startFallbackVideoLock() {
+            if (isFallbackActive) return true;
+            try {
+                if (!fallbackVideoUrl) {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 16;
+                    canvas.height = 16;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#000000';
+                    ctx.fillRect(0, 0, 16, 16);
+
+                    if (canvas.captureStream) {
+                        const stream = canvas.captureStream(1);
+                        elFallbackVideo.srcObject = stream;
+                    }
+                }
+                await elFallbackVideo.play();
+                isFallbackActive = true;
+                return true;
+            } catch (err) {
+                return false;
+            }
+        }
+
+        async function requestWakeLock(silent = false) {
+            let nativeSuccess = false;
+
+            if ('wakeLock' in navigator) {
+                try {
+                    if (!wakeLockSentinel || wakeLockSentinel.released) {
+                        wakeLockSentinel = await navigator.wakeLock.request('screen');
+                        wakeLockSentinel.addEventListener('release', () => {
+                            if (!isFallbackActive) {
+                                updateWakeLockBadge(false);
+                            }
+                        });
+                    }
+                    nativeSuccess = true;
+                } catch (err) {
+                    console.warn('Native Wake Lock niedostępny:', err);
+                }
+            }
+
+            const fallbackSuccess = await startFallbackVideoLock();
+
+            if (nativeSuccess || fallbackSuccess) {
+                updateWakeLockBadge(true, nativeSuccess ? 'Blokada wygaszania aktywna' : 'Blokada wygaszania (tryb wideo)');
+                if (!silent) {
+                    showToast('Blokada wygaszania ekranu jest aktywna');
+                }
+            } else {
+                updateWakeLockBadge(false);
+                if (!silent) {
+                    showToast('Dotknij ekranu, aby utrzymać podświetlenie');
+                }
+            }
+        }
+
+        // ==========================================
+        // TRYB PEŁNOEKRANOWY
+        // ==========================================
+        function updateFullscreenButton() {
+            const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+            if (isFs) {
+                iconFsEnter.classList.add('hidden');
+                iconFsExit.classList.remove('hidden');
+                elFsLabel.textContent = 'Wyjdź z pełnego ekranu';
+            } else {
+                iconFsEnter.classList.remove('hidden');
+                iconFsExit.classList.add('hidden');
+                elFsLabel.textContent = 'Pełny ekran';
+            }
+            setTimeout(fitClockToViewport, 100);
+        }
+
+        async function toggleFullscreen() {
+            try {
+                const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+                if (!isFs) {
+                    const docEl = document.documentElement;
+                    if (docEl.requestFullscreen) {
+                        await docEl.requestFullscreen();
+                    } else if (docEl.webkitRequestFullscreen) {
+                        await docEl.webkitRequestFullscreen();
+                    }
+                } else {
+                    if (document.exitFullscreen) {
+                        await document.exitFullscreen();
+                    } else if (document.webkitExitFullscreen) {
+                        await document.webkitExitFullscreen();
+                    }
+                }
+            } catch (err) {
+                showToast('Tryb pełnoekranowy nie jest obsługiwany w tym oknie');
+            }
+        }
+
+        // ==========================================
+        // ZARZĄDZANIE USTAWIENIAMI
+        // ==========================================
+        function loadSettings() {
+            try {
+                const saved = localStorage.getItem('amoled_clock_settings');
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (parsed.monoFont && !parsed.fontStyle) {
+                        parsed.fontStyle = 'mono';
+                    }
+                    settings = { ...DEFAULT_SETTINGS, ...parsed };
+                }
+            } catch (e) {
+                console.warn('Nie udało się odczytać ustawień z localStorage:', e);
+            }
+            applySettingsToUI();
+        }
+
+        function saveSettings() {
+            try {
+                localStorage.setItem('amoled_clock_settings', JSON.stringify(settings));
+            } catch (e) {
+                console.warn('Nie udało się zapisać ustawień:', e);
+            }
+        }
+
+        function applySettingsToUI() {
+            elClockWrapper.style.color = settings.color;
+            elClockWrapper.style.opacity = (settings.brightness / 100).toString();
+            elWeatherDisplay.style.color = settings.color;
+            elWeatherDisplay.style.opacity = Math.max(0.25, (settings.brightness / 100) * 0.85).toString();
+
+            document.querySelectorAll('.color-btn').forEach(btn => {
+                if (btn.dataset.color === settings.color) {
+                    btn.classList.remove('border-transparent');
+                    btn.classList.add('border-emerald-400', 'scale-105');
+                } else {
+                    btn.classList.add('border-transparent');
+                    btn.classList.remove('border-emerald-400', 'scale-105');
+                }
+            });
+
+            elFontScaleSlider.value = settings.fontScale;
+            elFontScaleValue.textContent = `${settings.fontScale}%`;
+
+            elBrightnessSlider.value = settings.brightness;
+            elBrightnessValue.textContent = `${settings.brightness}%`;
+
+            elToggleSnow.checked = settings.snowEffect;
+            elToggleSanta.checked = settings.santaEffect;
+            elToggleSeconds.checked = settings.showSeconds;
+            elToggleDate.checked = settings.showDate;
+            elToggleWeather.checked = settings.showWeather;
+            elToggleWeatherDesc.checked = settings.showWeatherDesc;
+            elToggleBattery.checked = settings.showBattery;
+            elToggle24h.checked = settings.use24h;
+            elToggleBurnIn.checked = settings.burnInProtection;
+            elToggleColonBlink.checked = settings.colonBlink;
+
+            elSecondsContainer.style.display = settings.showSeconds ? 'flex' : 'none';
+            elDate.style.display = settings.showDate ? 'block' : 'none';
+            elWeatherDesc.style.display = settings.showWeatherDesc ? 'inline' : 'none';
+            updateWeatherVisibility();
+            updateBatteryVisibility();
+            updateSnowEffect();
+            updateSantaEffect();
+
+            if (settings.colonBlink) {
+                elColon.classList.add('colon-blink');
+            } else {
+                elColon.classList.remove('colon-blink');
+            }
+
+            elTimeDisplay.classList.remove('font-mono-clock', 'font-7seg-clock', 'font-orbitron-clock');
+            if (settings.fontStyle === 'mono') {
+                elTimeDisplay.classList.add('font-mono-clock');
+            } else if (settings.fontStyle === '7seg') {
+                elTimeDisplay.classList.add('font-7seg-clock');
+            } else if (settings.fontStyle === 'orbitron') {
+                elTimeDisplay.classList.add('font-orbitron-clock');
+            }
+
+            document.querySelectorAll('.font-style-btn').forEach(btn => {
+                if (btn.dataset.font === settings.fontStyle) {
+                    btn.classList.remove('border-transparent');
+                    btn.classList.add('border-emerald-400');
+                } else {
+                    btn.classList.add('border-transparent');
+                    btn.classList.remove('border-emerald-400');
+                }
+            });
+
+            if (!settings.burnInProtection) {
+                elClockWrapper.style.transform = 'translate(0px, 0px)';
+            }
+
+            updateClock();
+            fitClockToViewport();
+        }
+
+        // ==========================================
+        // WIDŻET POGODOWY
+        // ==========================================
+        function getWeatherVisuals(code, isDay = 1) {
+            if (code === 0) return { icon: isDay ? '☀️' : '🌙', label: 'Bezchmurnie' };
+            if (code === 1 || code === 2) return { icon: isDay ? '⛅' : '☁️', label: 'Częściowe zachmurzenie' };
+            if (code === 3) return { icon: '☁️', label: 'Pochmurno' };
+            if (code === 45 || code === 48) return { icon: '🌫️', label: 'Mgła' };
+            if ([51, 53, 55, 56, 57].includes(code)) return { icon: '🌦️', label: 'Mżawka' };
+            if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return { icon: '🌧️', label: 'Deszcz' };
+            if ([71, 73, 75, 77, 85, 86].includes(code)) return { icon: '❄️', label: 'Śnieg' };
+            if ([95, 96, 99].includes(code)) return { icon: '⛈️', label: 'Burza' };
+            return { icon: '🌡️', label: '' };
+        }
+
+        function updateWeatherVisibility() {
+            if (settings.showWeather) {
+                elWeatherDisplay.classList.remove('hidden');
+                elWeatherDisplay.style.display = 'flex';
+                if (elWeatherControls) elWeatherControls.classList.remove('hidden');
+            } else {
+                elWeatherDisplay.classList.add('hidden');
+                elWeatherDisplay.style.display = 'none';
+                if (elWeatherControls) elWeatherControls.classList.add('hidden');
+            }
+        }
+
+        async function fetchWeatherForCoords(lat, lon, locationName = '') {
+            try {
+                const url = `https://api.open-meteo.com/v1/forecast?latitude=${Number(lat).toFixed(4)}&longitude=${Number(lon).toFixed(4)}&current=temperature_2m,is_day,weather_code&timezone=auto`;
+                const response = await fetch(url);
+                if (!response.ok) throw new Error('Błąd odpowiedzi API pogody');
+                const data = await response.json();
+
+                if (data && data.current) {
+                    const temp = Math.round(data.current.temperature_2m);
+                    const code = data.current.weather_code;
+                    const isDay = data.current.is_day;
+                    const visuals = getWeatherVisuals(code, isDay);
+
+                    elWeatherIcon.textContent = visuals.icon;
+                    elWeatherTemp.textContent = `${temp}°C`;
+                    const extraInfo = [locationName, visuals.label].filter(Boolean).join(' • ');
+                    elWeatherDesc.textContent = extraInfo ? `(${extraInfo})` : '';
+                    elWeatherStatusHint.textContent = `${locationName ? locationName + ' • ' : ''}Zaktualizowano ${new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`;
+
+                    try {
+                        localStorage.setItem('amoled_last_coords', JSON.stringify({ lat, lon, locationName }));
+                    } catch (e) {}
+
+                    updateWeatherVisibility();
+                    fitClockToViewport();
+                }
+            } catch (err) {
+                console.warn('Nie udało się pobrać pogody:', err);
+                elWeatherStatusHint.textContent = 'Błąd połączenia z serwisem pogody';
+            }
+        }
+
+        async function fetchFallbackIpLocation() {
+            try {
+                const res = await fetch('https://get.geojs.io/v1/ip/geo.json');
+                if (!res.ok) throw new Error('IP geo error');
+                const geo = await res.json();
+                if (geo && geo.latitude && geo.longitude) {
+                    await fetchWeatherForCoords(Number(geo.latitude), Number(geo.longitude), geo.city || '');
+                    return true;
+                }
+            } catch (e) {}
+            return false;
+        }
+
+        async function searchCityWeather(cityName) {
+            if (!cityName || !cityName.trim()) return;
+            elWeatherStatusHint.textContent = `Szukam miasta: ${cityName}...`;
+            try {
+                const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName.trim())}&count=1&language=pl&format=json`;
+                const res = await fetch(url);
+                const data = await res.json();
+                if (data && data.results && data.results.length > 0) {
+                    const place = data.results[0];
+                    await fetchWeatherForCoords(place.latitude, place.longitude, place.name);
+                    showToast(`Ustawiono pogodę dla: ${place.name}`);
+                } else {
+                    elWeatherStatusHint.textContent = 'Nie znaleziono takiego miasta';
+                    showToast('Nie znaleziono podanego miasta');
+                }
+            } catch (e) {
+                elWeatherStatusHint.textContent = 'Błąd wyszukiwania miasta';
+            }
+        }
+
+        function initWeather(forcePrompt = false) {
+            if (!settings.showWeather) {
+                updateWeatherVisibility();
+                return;
+            }
+
+            let hasCached = false;
+            try {
+                const cachedCoords = localStorage.getItem('amoled_last_coords');
+                if (cachedCoords) {
+                    const { lat, lon, locationName } = JSON.parse(cachedCoords);
+                    hasCached = true;
+                    fetchWeatherForCoords(lat, lon, locationName || '');
+                }
+            } catch (e) {}
+
+            if ('geolocation' in navigator) {
+                elWeatherStatusHint.textContent = 'Pobieranie lokalizacji GPS...';
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                        fetchWeatherForCoords(pos.coords.latitude, pos.coords.longitude);
+                        if (forcePrompt) showToast('Zaktualizowano lokalizację GPS');
+                    },
+                    async (err) => {
+                        console.warn('Geolokalizacja GPS niedostępna:', err.message);
+                        const ipOk = await fetchFallbackIpLocation();
+                        if (!ipOk && !hasCached) {
+                            elWeatherStatusHint.textContent = 'GPS zablokowany (plik lokalny) — wpisz miasto poniżej';
+                            if (forcePrompt) {
+                                showToast('Przeglądarka blokuje GPS dla pliku lokalnego — wpisz miasto w Ustawieniach');
+                            }
+                        }
+                    },
+                    { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
+                );
+            } else {
+                fetchFallbackIpLocation();
+            }
+
+            clearInterval(weatherRefreshTimer);
+            weatherRefreshTimer = setInterval(() => {
+                if (settings.showWeather) initWeather(false);
+            }, 20 * 60 * 1000);
+        }
+
+        // ==========================================
+        // STATUS BATERII
+        // ==========================================
+        function updateBatteryVisibility() {
+            if (isBatterySupported && settings.showBattery) {
+                elBatteryDisplay.classList.remove('hidden');
+            } else {
+                elBatteryDisplay.classList.add('hidden');
+            }
+        }
+
+        async function initBatteryStatus() {
+            if ('getBattery' in navigator) {
+                try {
+                    const battery = await navigator.getBattery();
+                    isBatterySupported = true;
+                    const updateBattery = () => {
+                        const level = Math.round(battery.level * 100);
+                        elBatteryText.textContent = battery.charging ? `${level}% ⚡` : `${level}%`;
+                        updateBatteryVisibility();
+                    };
+                    updateBattery();
+                    battery.addEventListener('levelchange', updateBattery);
+                    battery.addEventListener('chargingchange', updateBattery);
+                } catch (e) {}
+            }
+        }
+
+        // ==========================================
+        // ZDARZENIA
+        // ==========================================
+        elClockArea.addEventListener('click', () => {
+            requestWakeLock(true);
+            if (isUiVisible) {
+                clearTimeout(uiHideTimer);
+                isUiVisible = false;
+                elTopHud.classList.add('hud-hidden');
+                elBottomHud.classList.add('hud-hidden');
+            } else {
+                showHudTemporarily();
+            }
+        });
+
+        elWakeLockBadge.addEventListener('click', (e) => {
+            e.stopPropagation();
+            requestWakeLock(false);
+            showHudTemporarily();
+        });
+
+        btnFullscreen.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleFullscreen();
+            showHudTemporarily();
+        });
+
+        document.addEventListener('fullscreenchange', updateFullscreenButton);
+        document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
+
+        btnSettings.addEventListener('click', (e) => {
+            e.stopPropagation();
+            clearTimeout(uiHideTimer);
+            elSettingsModal.classList.remove('hidden');
+            elSettingsModal.classList.add('flex');
+        });
+
+        function closeSettingsModal() {
+            elSettingsModal.classList.add('hidden');
+            elSettingsModal.classList.remove('flex');
+            showHudTemporarily();
+        }
+
+        btnCloseSettings.addEventListener('click', closeSettingsModal);
+        btnDoneSettings.addEventListener('click', closeSettingsModal);
+        elSettingsModal.addEventListener('click', (e) => {
+            if (e.target === elSettingsModal) closeSettingsModal();
+        });
+
+        document.querySelectorAll('.color-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                settings.color = btn.dataset.color;
+                saveSettings();
+                applySettingsToUI();
+            });
+        });
+
+        function setFontScale(newScale) {
+            settings.fontScale = Math.min(300, Math.max(50, Number(newScale)));
+            saveSettings();
+            applySettingsToUI();
+        }
+
+        elFontScaleSlider.addEventListener('input', (e) => setFontScale(e.target.value));
+        btnFontDecrease.addEventListener('click', () => setFontScale(settings.fontScale - 15));
+        btnFontIncrease.addEventListener('click', () => setFontScale(settings.fontScale + 15));
+
+        elBrightnessSlider.addEventListener('input', (e) => {
+            settings.brightness = Number(e.target.value);
+            saveSettings();
+            applySettingsToUI();
+        });
+
+        elToggleSnow.addEventListener('change', (e) => {
+            settings.snowEffect = e.target.checked;
+            saveSettings();
+            updateSnowEffect();
+            showToast(settings.snowEffect ? 'Efekt śniegu włączony' : 'Efekt śniegu wyłączony');
+        });
+
+        elToggleSanta.addEventListener('change', (e) => {
+            settings.santaEffect = e.target.checked;
+            saveSettings();
+            updateSantaEffect();
+            showToast(settings.santaEffect ? 'Animacja Mikołaja włączona' : 'Animacja Mikołaja wyłączona');
+        });
+
+        elToggleSeconds.addEventListener('change', (e) => {
+            settings.showSeconds = e.target.checked;
+            saveSettings();
+            applySettingsToUI();
+        });
+
+        elToggleDate.addEventListener('change', (e) => {
+            settings.showDate = e.target.checked;
+            saveSettings();
+            applySettingsToUI();
+        });
+
+        elToggleWeather.addEventListener('change', (e) => {
+            settings.showWeather = e.target.checked;
+            saveSettings();
+            applySettingsToUI();
+            if (settings.showWeather) {
+                initWeather(true);
+            }
+        });
+
+        elToggleWeatherDesc.addEventListener('change', (e) => {
+            settings.showWeatherDesc = e.target.checked;
+            saveSettings();
+            applySettingsToUI();
+        });
+
+        btnSearchCity.addEventListener('click', (e) => {
+            e.stopPropagation();
+            searchCityWeather(elCityInput.value);
+        });
+
+        elCityInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                searchCityWeather(elCityInput.value);
+            }
+        });
+
+        btnRequestGps.addEventListener('click', (e) => {
+            e.stopPropagation();
+            initWeather(true);
+        });
+
+        elWeatherDisplay.addEventListener('click', (e) => {
+            e.stopPropagation();
+            showToast('Odświeżanie pogody...');
+            initWeather(true);
+        });
+
+        elToggleBattery.addEventListener('change', (e) => {
+            settings.showBattery = e.target.checked;
+            saveSettings();
+            applySettingsToUI();
+        });
+
+        elToggle24h.addEventListener('change', (e) => {
+            settings.use24h = e.target.checked;
+            saveSettings();
+            applySettingsToUI();
+        });
+
+        elToggleBurnIn.addEventListener('change', (e) => {
+            settings.burnInProtection = e.target.checked;
+            saveSettings();
+            applySettingsToUI();
+        });
+
+        document.querySelectorAll('.font-style-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                settings.fontStyle = btn.dataset.font;
+                saveSettings();
+                applySettingsToUI();
+            });
+        });
+
+        elToggleColonBlink.addEventListener('change', (e) => {
+            settings.colonBlink = e.target.checked;
+            saveSettings();
+            applySettingsToUI();
+        });
+
+        document.addEventListener('visibilitychange', async () => {
+            if (document.visibilityState === 'visible') {
+                await requestWakeLock(true);
+                updateSnowEffect();
+                updateSantaEffect();
+            } else {
+                if (snowAnimId) {
+                    cancelAnimationFrame(snowAnimId);
+                    snowAnimId = null;
+                }
+                if (santaAnimId) {
+                    cancelAnimationFrame(santaAnimId);
+                    santaAnimId = null;
+                }
+            }
+        });
+
+        ['pointerdown', 'touchstart'].forEach(evt => {
+            document.addEventListener(evt, () => {
+                if (!wakeLockSentinel || !isFallbackActive) {
+                    requestWakeLock(true);
+                }
+            }, { passive: true });
+        });
+
+        function handleViewportChange() {
+            fitClockToViewport();
+            if (settings.snowEffect) {
+                resizeSnowCanvas();
+                createSnowflakes();
+            }
+            if (settings.santaEffect) {
+                resizeSantaCanvas();
+            }
+        }
+
+        window.addEventListener('resize', handleViewportChange);
+        window.addEventListener('orientationchange', () => setTimeout(handleViewportChange, 150));
+
+        window.addEventListener('DOMContentLoaded', () => {
+            loadSettings();
+            initBatteryStatus();
+            initWeather(false);
+            requestWakeLock(true);
+            showHudTemporarily();
+            setInterval(updateClock, 250);
+        });
+    </script>
+</body>
+</html>
