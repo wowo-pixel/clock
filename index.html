@@ -47,6 +47,16 @@
             transition: opacity 0.4s ease;
         }
 
+        #fireworks-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 7;
+            transition: opacity 0.4s ease;
+        }
+
         .tabular-nums {
             font-variant-numeric: tabular-nums;
         }
@@ -123,6 +133,9 @@
 
     <!-- Warstwa animacji Świętego Mikołaja i prezentu na spadochronie -->
     <canvas id="santa-canvas" class="hidden"></canvas>
+
+    <!-- Warstwa animacji fajerwerków -->
+    <canvas id="fireworks-canvas" class="hidden"></canvas>
 
     <!-- NIEZALEŻNY WIDŻET POGODOWY NA GÓRZE EKRANU -->
     <div id="weather-display" role="button" tabindex="0" class="hidden fixed top-2.5 sm:top-4 left-1/2 -translate-x-1/2 z-30 flex items-center justify-center gap-2 sm:gap-2.5 px-4 py-1 rounded-full bg-black/70 text-base sm:text-xl md:text-2xl font-medium opacity-90 tracking-wide hover:opacity-100 active:scale-95 transition-all cursor-pointer select-none whitespace-nowrap" title="Dotknij, aby zaktualizować pogodę">
@@ -278,6 +291,19 @@
                     </label>
 
                     <label class="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 cursor-pointer">
+                        <span class="text-sm text-zinc-200">Animacja fajerwerków</span>
+                        <input id="toggle-fireworks" type="checkbox" class="w-5 h-5 accent-emerald-500 rounded">
+                    </label>
+
+                    <label class="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 cursor-pointer">
+                        <div>
+                            <span class="block text-sm text-zinc-200">Gęstsze salwy o północy (00:00–00:05)</span>
+                            <span class="block text-[11px] text-zinc-500">Automatyczny finał z salwami 2–4 rakiet</span>
+                        </div>
+                        <input id="toggle-midnight-finale" type="checkbox" checked class="w-5 h-5 accent-emerald-500 rounded">
+                    </label>
+
+                    <label class="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 cursor-pointer">
                         <span class="text-sm text-zinc-200">Pokaż sekundy</span>
                         <input id="toggle-seconds" type="checkbox" checked class="w-5 h-5 accent-emerald-500 rounded">
                     </label>
@@ -352,6 +378,8 @@
             fontScale: 100,
             snowEffect: false,
             santaEffect: true,
+            fireworksEffect: false,
+            midnightFinale: true,
             showSeconds: true,
             showDate: true,
             showWeather: true,
@@ -385,6 +413,26 @@
         let santaAnimId = null;
         let santaLastTime = 0;
 
+        // Stan animacji fajerwerków
+        const fireworksCanvas = document.getElementById('fireworks-canvas');
+        const fireworksCtx = fireworksCanvas.getContext('2d');
+        let fireworksAnimId = null;
+        let fireworksLastTime = 0;
+        let fireworksRockets = [];
+        let fireworksParticles = [];
+        let fireworksFlashes = [];
+        let fireworksSpawnTimer = 0.3;
+        let lastMidnightFinaleToastDay = '';
+
+        const FIREWORK_PALETTES = [
+            { primary: '#ff3b30', secondary: '#ffd60a', core: '#fff5cc' },
+            { primary: '#00e5ff', secondary: '#60a5fa', core: '#e0f7ff' },
+            { primary: '#a855f7', secondary: '#f472b6', core: '#fde8ff' },
+            { primary: '#10b981', secondary: '#a3e635', core: '#ecfccb' },
+            { primary: '#f59e0b', secondary: '#fef08a', core: '#ffffff' },
+            { primary: '#ff6b6b', secondary: '#4ecdc4', core: '#ffffff' }
+        ];
+
         const PRESENT_COLORS = [
             { box: '#ef4444', ribbon: '#facc15' },
             { box: '#10b981', ribbon: '#ffffff' },
@@ -395,7 +443,7 @@
         const PARACHUTE_COLORS = ['#ef4444', '#f97316', '#06b6d4', '#ec4899'];
 
         const santaState = {
-            phase: 'cooldown', // 'cooldown' | 'flying'
+            phase: 'cooldown',
             cooldownTimer: 2.2,
             sleighX: -260,
             sleighY: 120,
@@ -454,6 +502,8 @@
         const elBrightnessValue = document.getElementById('brightness-value');
         const elToggleSnow = document.getElementById('toggle-snow');
         const elToggleSanta = document.getElementById('toggle-santa');
+        const elToggleFireworks = document.getElementById('toggle-fireworks');
+        const elToggleMidnightFinale = document.getElementById('toggle-midnight-finale');
         const elToggleSeconds = document.getElementById('toggle-seconds');
         const elToggleDate = document.getElementById('toggle-date');
         const elToggleWeather = document.getElementById('toggle-weather');
@@ -593,7 +643,6 @@
             const scale = Math.max(0.68, Math.min(1.1, window.innerWidth / 960));
             ctx.scale(scale, scale);
 
-            // Czerwona linka łącząca sanie z reniferami
             ctx.strokeStyle = 'rgba(255, 215, 130, 0.85)';
             ctx.lineWidth = 1.6;
             ctx.beginPath();
@@ -601,10 +650,9 @@
             ctx.lineTo(132, -8);
             ctx.stroke();
 
-            // Dwa renifery z przodu
             const reindeers = [
                 { dx: 92, dy: -2, nose: '#92400e' },
-                { dx: 136, dy: -10, nose: '#ef4444' } // Rudolf
+                { dx: 136, dy: -10, nose: '#ef4444' }
             ];
 
             for (const r of reindeers) {
@@ -612,7 +660,6 @@
                 ctx.save();
                 ctx.translate(r.dx, r.dy + lift);
 
-                // Poroże
                 ctx.strokeStyle = '#d6b38c';
                 ctx.lineWidth = 1.6;
                 ctx.beginPath();
@@ -624,7 +671,6 @@
                 ctx.lineTo(19, -19);
                 ctx.stroke();
 
-                // Tułów i szyja
                 ctx.fillStyle = '#8b5a2b';
                 ctx.beginPath();
                 ctx.ellipse(0, 0, 14, 7.5, -0.1, 0, Math.PI * 2);
@@ -634,7 +680,6 @@
                 ctx.ellipse(11, -6, 6, 9, 0.35, 0, Math.PI * 2);
                 ctx.fill();
 
-                // Nogi w ruchu
                 const legSwing = Math.sin(legPhase + r.dx) * 5;
                 ctx.strokeStyle = '#6b421c';
                 ctx.lineWidth = 2.4;
@@ -645,7 +690,6 @@
                 ctx.lineTo(9 + legSwing * 0.6, 15);
                 ctx.stroke();
 
-                // Nos
                 ctx.fillStyle = r.nose;
                 ctx.beginPath();
                 ctx.arc(17.5, -8, 2.4, 0, Math.PI * 2);
@@ -654,7 +698,6 @@
                 ctx.restore();
             }
 
-            // Płozy sań
             ctx.strokeStyle = '#facc15';
             ctx.lineWidth = 2.5;
             ctx.beginPath();
@@ -663,7 +706,6 @@
             ctx.quadraticCurveTo(46, 16, 48, 6);
             ctx.stroke();
 
-            // Kadłub sań
             ctx.fillStyle = '#dc2626';
             ctx.beginPath();
             ctx.moveTo(-34, -2);
@@ -676,7 +718,6 @@
             ctx.closePath();
             ctx.fill();
 
-            // Zapasowy prezent w saniach (tylko jeśli jeszcze nie zrzucono)
             if (!santaState.hasDropped) {
                 ctx.fillStyle = '#10b981';
                 ctx.fillRect(-20, -13, 13, 11);
@@ -684,13 +725,11 @@
                 ctx.fillRect(-15, -13, 3, 11);
             }
 
-            // Święty Mikołaj
             ctx.fillStyle = '#ef4444';
             ctx.beginPath();
             ctx.arc(-1, -11, 10, 0, Math.PI * 2);
             ctx.fill();
 
-            // Twarz i broda
             ctx.fillStyle = '#fed7aa';
             ctx.beginPath();
             ctx.arc(3, -14, 5.2, 0, Math.PI * 2);
@@ -701,7 +740,6 @@
             ctx.arc(4.5, -11.5, 4.5, 0, Math.PI * 2);
             ctx.fill();
 
-            // Czapka Mikołaja
             ctx.fillStyle = '#dc2626';
             ctx.beginPath();
             ctx.moveTo(-3, -17);
@@ -728,7 +766,6 @@
             const boxSize = 18;
             const ropeTopY = -36 - p.canopyOpen * 18;
 
-            // Linki spadochronu
             if (p.landedTimer === 0) {
                 ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
                 ctx.lineWidth = 1.2;
@@ -741,7 +778,6 @@
                 ctx.lineTo(0, ropeTopY + 4);
                 ctx.stroke();
 
-                // Czasza spadochronu
                 const rx = 28 * p.canopyOpen;
                 const ry = 16 * p.canopyOpen;
                 ctx.fillStyle = p.canopyColor;
@@ -751,23 +787,19 @@
                 ctx.quadraticCurveTo(-rx * 0.5, ropeTopY + 8 - ry * 0.25, -rx, ropeTopY + 8);
                 ctx.fill();
 
-                // Jasny pasek na czaszy
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
                 ctx.beginPath();
                 ctx.arc(0, ropeTopY + 8, rx * 0.52, Math.PI, 0, false);
                 ctx.fill();
             }
 
-            // Pudełko prezentu
             ctx.fillStyle = p.giftColor;
             ctx.fillRect(-boxSize / 2, -boxSize / 2, boxSize, boxSize);
 
-            // Wstążka
             ctx.fillStyle = p.ribbonColor;
             ctx.fillRect(-2.5, -boxSize / 2, 5, boxSize);
             ctx.fillRect(-boxSize / 2, -2.5, boxSize, 5);
 
-            // Kokarda
             ctx.beginPath();
             ctx.arc(-3.5, -boxSize / 2 - 2, 3.2, 0, Math.PI * 2);
             ctx.arc(3.5, -boxSize / 2 - 2, 3.2, 0, Math.PI * 2);
@@ -803,7 +835,6 @@
                 santaState.legPhase += dt * 11;
                 const bobY = santaState.sleighY + Math.sin(santaState.sleighX * 0.025) * 9;
 
-                // Złoty pył za saniami
                 if (Math.random() < 0.65) {
                     santaState.sparkles.push({
                         x: santaState.sleighX - 38,
@@ -816,7 +847,6 @@
                     });
                 }
 
-                // Zrzut prezentu na spadochronie
                 if (!santaState.hasDropped && santaState.sleighX >= santaState.dropTargetX) {
                     santaState.hasDropped = true;
                     spawnParachuteGift(santaState.sleighX - 12, bobY + 12);
@@ -830,7 +860,6 @@
                 }
             }
 
-            // Aktualizacja i rysowanie iskier
             for (let i = santaState.sparkles.length - 1; i >= 0; i--) {
                 const s = santaState.sparkles[i];
                 s.x += s.vx * dt;
@@ -846,7 +875,6 @@
                 santaCtx.fill();
             }
 
-            // Aktualizacja i rysowanie prezentów na spadochronie
             for (let i = santaState.parachutes.length - 1; i >= 0; i--) {
                 const p = santaState.parachutes[i];
                 if (p.landedTimer === 0) {
@@ -892,6 +920,300 @@
                     santaAnimId = null;
                 }
                 santaCtx.clearRect(0, 0, santaCanvas.width, santaCanvas.height);
+            }
+        }
+
+        // ==========================================
+        // ANIMACJA FAJERWERKÓW (PEŁNE WYBUCHY + FINAŁ O PÓŁNOCY)
+        // ==========================================
+        function resizeFireworksCanvas() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            fireworksCanvas.width = Math.floor(w * dpr);
+            fireworksCanvas.height = Math.floor(h * dpr);
+            fireworksCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function isMidnightFinaleWindow(now = new Date()) {
+            return settings.midnightFinale && now.getHours() === 0 && now.getMinutes() < 5;
+        }
+
+        function launchFirework(isFinale = false, spreadIndex = -1, spreadTotal = 1) {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            let startX;
+            if (spreadIndex >= 0 && spreadTotal > 1) {
+                const segment = (w * 0.78) / spreadTotal;
+                startX = w * 0.11 + segment * spreadIndex + Math.random() * segment * 0.85;
+            } else {
+                startX = w * (0.14 + Math.random() * 0.72);
+            }
+
+            const targetY = h * (isFinale ? (0.10 + Math.random() * 0.34) : (0.14 + Math.random() * 0.32));
+            const speed = (isFinale ? 520 : 440) + Math.random() * 190;
+            const angle = -Math.PI / 2 + (Math.random() - 0.5) * 0.22;
+            const palette = FIREWORK_PALETTES[Math.floor(Math.random() * FIREWORK_PALETTES.length)];
+            const styles = ['chrysanthemum', 'peony', 'willow'];
+            const style = styles[Math.floor(Math.random() * styles.length)];
+
+            fireworksRockets.push({
+                x: startX,
+                y: h + 10,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed,
+                targetY,
+                palette,
+                style,
+                isFinale,
+                trail: []
+            });
+        }
+
+        function explodeFirework(rocket) {
+            const { x, y, palette, style, isFinale } = rocket;
+            const maxParticles = isFinale ? 1350 : 950;
+            const availableBudget = Math.max(40, maxParticles - fireworksParticles.length);
+            const scaleBoost = isFinale ? 1.16 : 1.0;
+
+            fireworksFlashes.push({
+                x,
+                y,
+                radius: (isFinale ? 78 : 62) + Math.random() * 24,
+                color: palette.core,
+                life: 0.24,
+                maxLife: 0.24
+            });
+
+            let targetCount = style === 'willow' ? 88 : (style === 'peony' ? 105 : 96);
+            if (isFinale) targetCount = Math.round(targetCount * 1.18);
+            const count = Math.min(availableBudget, targetCount);
+
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                let speed;
+                let color;
+                let decay;
+                let gravity;
+                let size;
+                let twinkle = false;
+
+                if (style === 'chrysanthemum') {
+                    const radialFill = Math.pow(Math.random(), 0.52);
+                    speed = (35 + radialFill * 235) * scaleBoost;
+                    color = radialFill < 0.28 ? palette.core : (radialFill < 0.65 ? palette.secondary : palette.primary);
+                    decay = 0.72 + Math.random() * 0.42;
+                    gravity = 92;
+                    size = radialFill < 0.3 ? 2.6 : 1.8 + Math.random() * 1.3;
+                    twinkle = Math.random() < 0.25;
+                } else if (style === 'peony') {
+                    const layer = i / count;
+                    if (layer < 0.48) {
+                        const rFill = Math.pow(Math.random(), 0.6);
+                        speed = (25 + rFill * 145) * scaleBoost;
+                        color = rFill < 0.35 ? palette.core : palette.secondary;
+                        decay = 0.8 + Math.random() * 0.35;
+                        size = 2.0 + Math.random() * 1.2;
+                    } else {
+                        const rFill = 0.42 + Math.random() * 0.58;
+                        speed = (105 + rFill * 145) * scaleBoost;
+                        color = palette.primary;
+                        decay = 0.68 + Math.random() * 0.38;
+                        size = 1.9 + Math.random() * 1.3;
+                        twinkle = Math.random() < 0.3;
+                    }
+                    gravity = 88;
+                } else {
+                    const radialFill = Math.pow(Math.random(), 0.55);
+                    speed = (28 + radialFill * 195) * scaleBoost;
+                    color = radialFill < 0.25 ? '#ffffff' : (Math.random() < 0.65 ? '#fde047' : '#f59e0b');
+                    decay = 0.48 + Math.random() * 0.28;
+                    gravity = 128;
+                    size = 1.6 + Math.random() * 1.3;
+                    twinkle = Math.random() < 0.45;
+                }
+
+                fireworksParticles.push({
+                    x,
+                    y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    color,
+                    size,
+                    alpha: 1,
+                    decay,
+                    gravity,
+                    drag: 0.968,
+                    twinkle,
+                    history: []
+                });
+            }
+        }
+
+        function renderFireworks(now = performance.now()) {
+            if (!settings.fireworksEffect || document.hidden) {
+                fireworksAnimId = null;
+                return;
+            }
+
+            if (!fireworksLastTime) fireworksLastTime = now;
+            const dt = Math.min(0.05, (now - fireworksLastTime) / 1000);
+            fireworksLastTime = now;
+
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const brightnessFactor = Math.max(0.25, settings.brightness / 100);
+            const currentDate = new Date();
+            const isFinale = isMidnightFinaleWindow(currentDate);
+
+            if (isFinale) {
+                const todayKey = `${currentDate.getFullYear()}-${currentDate.getMonth()}-${currentDate.getDate()}`;
+                if (lastMidnightFinaleToastDay !== todayKey) {
+                    lastMidnightFinaleToastDay = todayKey;
+                    showToast('🎆 Szczęśliwego Nowego Roku! Finał fajerwerków o północy');
+                }
+            }
+
+            fireworksCtx.clearRect(0, 0, w, h);
+            fireworksCtx.save();
+            fireworksCtx.globalAlpha = brightnessFactor;
+
+            fireworksSpawnTimer -= dt;
+            if (fireworksSpawnTimer <= 0) {
+                if (isFinale) {
+                    const salvoCount = 2 + Math.floor(Math.random() * 3); // 2-4 rakiety
+                    for (let s = 0; s < salvoCount; s++) {
+                        launchFirework(true, s, salvoCount);
+                    }
+                    fireworksSpawnTimer = 0.18 + Math.random() * 0.27;
+                } else {
+                    const salvoCount = Math.random() < 0.28 ? 2 : 1;
+                    for (let s = 0; s < salvoCount; s++) {
+                        launchFirework(false, s, salvoCount);
+                    }
+                    fireworksSpawnTimer = 0.95 + Math.random() * 1.15;
+                }
+            }
+
+            // Rysowanie rakiet
+            for (let i = fireworksRockets.length - 1; i >= 0; i--) {
+                const r = fireworksRockets[i];
+                r.trail.push({ x: r.x, y: r.y });
+                if (r.trail.length > 9) r.trail.shift();
+
+                r.vy += 175 * dt;
+                r.x += r.vx * dt;
+                r.y += r.vy * dt;
+
+                if (r.trail.length > 1) {
+                    fireworksCtx.beginPath();
+                    fireworksCtx.moveTo(r.trail[0].x, r.trail[0].y);
+                    for (let j = 1; j < r.trail.length; j++) {
+                        fireworksCtx.lineTo(r.trail[j].x, r.trail[j].y);
+                    }
+                    fireworksCtx.strokeStyle = r.palette.secondary;
+                    fireworksCtx.lineWidth = 2.2;
+                    fireworksCtx.globalAlpha = brightnessFactor * 0.85;
+                    fireworksCtx.stroke();
+                }
+
+                fireworksCtx.globalAlpha = brightnessFactor;
+                fireworksCtx.fillStyle = '#ffffff';
+                fireworksCtx.beginPath();
+                fireworksCtx.arc(r.x, r.y, 2.3, 0, Math.PI * 2);
+                fireworksCtx.fill();
+
+                if (r.vy >= 0 || r.y <= r.targetY) {
+                    explodeFirework(r);
+                    fireworksRockets.splice(i, 1);
+                }
+            }
+
+            // Centralne rozbłyski
+            for (let i = fireworksFlashes.length - 1; i >= 0; i--) {
+                const f = fireworksFlashes[i];
+                f.life -= dt;
+                if (f.life <= 0) {
+                    fireworksFlashes.splice(i, 1);
+                    continue;
+                }
+                const ratio = f.life / f.maxLife;
+                const grad = fireworksCtx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.radius * (1.15 - ratio * 0.35));
+                grad.addColorStop(0, `rgba(255,255,255,${(ratio * 0.72).toFixed(3)})`);
+                grad.addColorStop(0.45, `rgba(255,235,180,${(ratio * 0.32).toFixed(3)})`);
+                grad.addColorStop(1, 'rgba(0,0,0,0)');
+                fireworksCtx.globalAlpha = brightnessFactor;
+                fireworksCtx.fillStyle = grad;
+                fireworksCtx.beginPath();
+                fireworksCtx.arc(f.x, f.y, f.radius * (1.15 - ratio * 0.35), 0, Math.PI * 2);
+                fireworksCtx.fill();
+            }
+
+            // Cząsteczki wybuchów
+            for (let i = fireworksParticles.length - 1; i >= 0; i--) {
+                const p = fireworksParticles[i];
+                p.history.push({ x: p.x, y: p.y });
+                if (p.history.length > 7) p.history.shift();
+
+                p.vx *= Math.pow(p.drag, dt * 60);
+                p.vy *= Math.pow(p.drag, dt * 60);
+                p.vy += p.gravity * dt;
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.alpha -= p.decay * dt;
+
+                if (p.alpha <= 0) {
+                    fireworksParticles.splice(i, 1);
+                    continue;
+                }
+
+                let drawAlpha = p.alpha * brightnessFactor;
+                if (p.twinkle && Math.random() < 0.35) {
+                    drawAlpha *= 0.45;
+                }
+
+                if (p.history.length > 1) {
+                    fireworksCtx.beginPath();
+                    fireworksCtx.moveTo(p.history[0].x, p.history[0].y);
+                    for (let j = 1; j < p.history.length; j++) {
+                        fireworksCtx.lineTo(p.history[j].x, p.history[j].y);
+                    }
+                    fireworksCtx.strokeStyle = p.color;
+                    fireworksCtx.lineWidth = p.size * 0.95;
+                    fireworksCtx.lineCap = 'round';
+                    fireworksCtx.globalAlpha = drawAlpha * 0.65;
+                    fireworksCtx.stroke();
+                }
+
+                fireworksCtx.globalAlpha = drawAlpha;
+                fireworksCtx.fillStyle = p.color;
+                fireworksCtx.beginPath();
+                fireworksCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                fireworksCtx.fill();
+            }
+
+            fireworksCtx.restore();
+            fireworksAnimId = requestAnimationFrame(renderFireworks);
+        }
+
+        function updateFireworksEffect() {
+            if (settings.fireworksEffect) {
+                resizeFireworksCanvas();
+                fireworksCanvas.classList.remove('hidden');
+                fireworksLastTime = performance.now();
+                if (!fireworksAnimId && !document.hidden) {
+                    fireworksAnimId = requestAnimationFrame(renderFireworks);
+                }
+            } else {
+                fireworksCanvas.classList.add('hidden');
+                if (fireworksAnimId) {
+                    cancelAnimationFrame(fireworksAnimId);
+                    fireworksAnimId = null;
+                }
+                fireworksRockets = [];
+                fireworksParticles = [];
+                fireworksFlashes = [];
+                fireworksCtx.clearRect(0, 0, fireworksCanvas.width, fireworksCanvas.height);
             }
         }
 
@@ -1162,6 +1484,8 @@
 
             elToggleSnow.checked = settings.snowEffect;
             elToggleSanta.checked = settings.santaEffect;
+            elToggleFireworks.checked = settings.fireworksEffect;
+            elToggleMidnightFinale.checked = settings.midnightFinale;
             elToggleSeconds.checked = settings.showSeconds;
             elToggleDate.checked = settings.showDate;
             elToggleWeather.checked = settings.showWeather;
@@ -1178,6 +1502,7 @@
             updateBatteryVisibility();
             updateSnowEffect();
             updateSantaEffect();
+            updateFireworksEffect();
 
             if (settings.colonBlink) {
                 elColon.classList.add('colon-blink');
@@ -1464,6 +1789,19 @@
             showToast(settings.santaEffect ? 'Animacja Mikołaja włączona' : 'Animacja Mikołaja wyłączona');
         });
 
+        elToggleFireworks.addEventListener('change', (e) => {
+            settings.fireworksEffect = e.target.checked;
+            saveSettings();
+            updateFireworksEffect();
+            showToast(settings.fireworksEffect ? 'Animacja fajerwerków włączona' : 'Animacja fajerwerków wyłączona');
+        });
+
+        elToggleMidnightFinale.addEventListener('change', (e) => {
+            settings.midnightFinale = e.target.checked;
+            saveSettings();
+            showToast(settings.midnightFinale ? 'Finał o północy włączony' : 'Finał o północy wyłączony');
+        });
+
         elToggleSeconds.addEventListener('change', (e) => {
             settings.showSeconds = e.target.checked;
             saveSettings();
@@ -1551,6 +1889,7 @@
                 await requestWakeLock(true);
                 updateSnowEffect();
                 updateSantaEffect();
+                updateFireworksEffect();
             } else {
                 if (snowAnimId) {
                     cancelAnimationFrame(snowAnimId);
@@ -1559,6 +1898,10 @@
                 if (santaAnimId) {
                     cancelAnimationFrame(santaAnimId);
                     santaAnimId = null;
+                }
+                if (fireworksAnimId) {
+                    cancelAnimationFrame(fireworksAnimId);
+                    fireworksAnimId = null;
                 }
             }
         });
@@ -1579,6 +1922,9 @@
             }
             if (settings.santaEffect) {
                 resizeSantaCanvas();
+            }
+            if (settings.fireworksEffect) {
+                resizeFireworksCanvas();
             }
         }
 
